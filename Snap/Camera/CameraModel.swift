@@ -1325,6 +1325,58 @@ final class CameraModel: NSObject, ObservableObject {
         return settings
     }
 
+    /// The JPG button: a full-resolution frame from Apple's own pipeline,
+    /// graded with the look, and no negative.
+    ///
+    /// The shutter asks the sensor for Bayer RAW and develops it itself, which
+    /// is what the look is made for and what the negative is kept for. This
+    /// skips both halves of that: it asks for a finished, processed frame —
+    /// at speed rather than quality, so Apple does as little multi-frame work
+    /// as it can — and the grade goes on top of it. The button is free again
+    /// as soon as the frame is off the sensor, and the frame is developed
+    /// behind the shooting through the same buffer as the shutter's, so it
+    /// takes its place in the roll at once.
+    ///
+    /// Always a single plain frame: long and double exposure belong to the
+    /// shutter, and a first exposure waiting for its second goes on waiting.
+    func captureJPEG() {
+        guard state == .running, !isShutterBusy else { return }
+
+        doubleStage = nil
+        isExposing = true
+        exposureIsBuffered = true
+        wantsTitle = false
+        capturedOrigin = .preview
+        capturedProfile = look.profile
+        capturedAt = Date()
+
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        flashShutter()
+
+        // Read on the main thread at the moment of the press, as the shutter
+        // does: the file is turned upright by its orientation tag.
+        let angle = captureRotationAngle
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.applyCaptureRotation(angle)
+            self.photoOutput.capturePhoto(with: self.makeJPEGSettings(), delegate: self)
+        }
+    }
+
+    /// A processed frame at the sensor's full size, as JPEG, asked for at
+    /// speed. Silent wherever iOS allows it, like every other capture.
+    private func makeJPEGSettings() -> AVCapturePhotoSettings {
+        let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
+        settings.photoQualityPrioritization = .speed
+        settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+
+        if #available(iOS 18.0, *), photoOutput.isShutterSoundSuppressionSupported {
+            settings.isShutterSoundSuppressionEnabled = true
+        }
+        return settings
+    }
+
     /// One long exposure, in as many frames as fit in the time on the dial.
     ///
     /// The shutter is busy from the press until the last frame is off the
@@ -1850,49 +1902,6 @@ final class CameraModel: NSObject, ObservableObject {
         pendingSnapshot = nil
     }
 
-    /// Saves the preview frame itself, skipping the RAW loop entirely.
-    ///
-    /// There is no sensor round trip, no demosaic and no full-resolution
-    /// grade — the graded frame is already on screen, so this is as close to
-    /// zero shutter lag as the app gets. The trade is resolution: it comes out
-    /// at preview size rather than sensor size, and there is no negative
-    /// behind it.
-    func capturePreviewFrame() {
-        // Not held up by the buffer: PS develops nothing, and its preview-sized
-        // encode is nothing beside a frame being developed behind it.
-        guard state == .running, !isBusy, let image = renderer.currentImage else { return }
-        isCapturing = true
-
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        flashShutter()
-
-        let profile = look.profile
-        // Turned here rather than in the task below, because which way up the
-        // phone is is a main-thread reading and belongs to the moment PS was
-        // pressed, not to whenever the encode gets round to running.
-        let frame = uprighted(image)
-
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let jpeg = try PhotoEncoder.jpeg(from: frame,
-                                                 profile: profile,
-                                                 sourceMetadata: self.described([:]),
-                                                 context: self.stillContext)
-                let shot = try self.store.add(imageData: jpeg,
-                                              rawData: nil,
-                                              xmp: nil,
-                                              origin: .preview,
-                                              profile: profile)
-                let identifier = try await self.library.save(jpeg)
-                self.store.setAssetIdentifier(identifier, for: shot)
-                self.finishCapture(error: nil)
-            } catch {
-                self.finishCapture(error: error.localizedDescription)
-            }
-        }
-    }
-
     /// Adds the current fix to a capture's metadata. AVFoundation hands over
     /// exposure, lens and timestamp but never a coordinate, so this is the only
     /// place a Snap frame gets one.
@@ -2152,7 +2161,7 @@ extension CameraModel: BufferDeveloper {
                                 negative: negative.data,
                                 isRAW: negative.isRAW,
                                 profile: negative.profile,
-                                origin: .camera,
+                                origin: negative.origin,
                                 id: negative.id,
                                 createdAt: negative.takenAt)
 
@@ -2268,7 +2277,8 @@ extension CameraModel: AVCapturePhotoCaptureDelegate {
                                  isRAW: isRAW,
                                  metadata: metadata,
                                  profile: profile,
-                                 takenAt: takenAt)
+                                 takenAt: takenAt,
+                                 origin: origin)
             } catch {
                 reportError(error.localizedDescription)
             }

@@ -778,22 +778,26 @@ struct CameraView: View {
                 // says where a long or double exposure has got to.
                 ShutterControl(camera: camera)
 
+                // A full-resolution JPEG from Apple's pipeline with the look
+                // on it, and no negative — quicker back than the shutter's
+                // RAW. Free again when the shutter is, since the two share the
+                // sensor and the buffer.
                 Button {
-                    camera.capturePreviewFrame()
+                    camera.captureJPEG()
                 } label: {
-                    Text("PS")
-                        .font(.system(size: 12, weight: .semibold))
+                    Image(systemName: "photo")
+                        .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(.white.opacity(0.8))
                         .frame(width: 38, height: 38)
                         .overlay { Circle().strokeBorder(Color.white.opacity(0.5), lineWidth: 1) }
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(camera.isBusy)
+                .disabled(camera.isShutterBusy)
                 // Just clear of the shutter's ring, and well clear of the
                 // exposure wheel at the trailing edge.
                 .offset(x: 68)
-                .accessibilityLabel("Capture preview frame")
+                .accessibilityLabel("Take a JPEG")
 
                 // The same distance out on the other side, so the two round
                 // buttons sit level and equally far from their own edge.

@@ -82,11 +82,14 @@ final class CaptureBuffer: ObservableObject {
         /// off the sensor.
         let metadata: [String: Any]
         let profile: PositiveFilmProfile
+        /// Which button took it: the shutter, or the JPG button beside it.
+        /// The roll marks the second.
+        var origin: Shot.Origin = .camera
 
         /// The same frame with one negative in place of whatever it had.
         func replacingData(_ data: Data) -> Negative {
             Negative(id: id, takenAt: takenAt, data: data, second: nil, isRAW: isRAW,
-                     metadata: metadata, profile: profile)
+                     metadata: metadata, profile: profile, origin: origin)
         }
     }
 
@@ -147,10 +150,11 @@ final class CaptureBuffer: ObservableObject {
                metadata: [String: Any],
                profile: PositiveFilmProfile,
                takenAt: Date,
-               second: Data? = nil) throws {
+               second: Data? = nil,
+               origin: Shot.Origin = .camera) throws {
         let id = UUID()
         try write(id, data: data, second: second, isRAW: isRAW, metadata: metadata,
-                  profile: profile, takenAt: takenAt)
+                  profile: profile, takenAt: takenAt, origin: origin)
 
         let expected = locked { expectedDuration }
         DispatchQueue.main.async { [weak self] in
@@ -210,12 +214,14 @@ final class CaptureBuffer: ObservableObject {
                        isRAW: Bool,
                        metadata: [String: Any],
                        profile: PositiveFilmProfile,
-                       takenAt: Date) throws {
+                       takenAt: Date,
+                       origin: Shot.Origin = .camera) throws {
         let fileManager = FileManager.default
         do {
             try data.write(to: dataURL(id, isRAW: isRAW))
             if let second { try second.write(to: secondURL(id)) }
-            try writeRecord(id: id, takenAt: takenAt, isRAW: isRAW, profile: profile, metadata: metadata)
+            try writeRecord(id: id, takenAt: takenAt, isRAW: isRAW, profile: profile,
+                            metadata: metadata, origin: origin)
         } catch {
             try? fileManager.removeItem(at: dataURL(id, isRAW: isRAW))
             try? fileManager.removeItem(at: secondURL(id))
@@ -363,12 +369,14 @@ final class CaptureBuffer: ObservableObject {
                              takenAt: Date,
                              isRAW: Bool,
                              profile: PositiveFilmProfile,
-                             metadata: [String: Any]) throws {
+                             metadata: [String: Any],
+                             origin: Shot.Origin) throws {
         let profileData = try JSONEncoder().encode(profile)
         var record: [String: Any] = [
             "takenAt": takenAt,
             "isRAW": isRAW,
             "profile": profileData,
+            "origin": origin.rawValue,
         ]
 
         var plist: Data
@@ -392,6 +400,7 @@ final class CaptureBuffer: ObservableObject {
         var profile: PositiveFilmProfile
         var metadata: [String: Any]?
         var gps: [String: Any]?
+        var origin: Shot.Origin
     }
 
     private func record(_ id: UUID) -> Record? {
@@ -407,7 +416,10 @@ final class CaptureBuffer: ObservableObject {
                       isRAW: isRAW,
                       profile: profile,
                       metadata: plist["metadata"] as? [String: Any],
-                      gps: plist["gps"] as? [String: Any])
+                      gps: plist["gps"] as? [String: Any],
+                      // Records written before the JPG button have none, and
+                      // were all the shutter's.
+                      origin: (plist["origin"] as? String).flatMap(Shot.Origin.init(rawValue:)) ?? .camera)
     }
 
     private func negative(_ id: UUID) -> Negative? {
@@ -427,7 +439,8 @@ final class CaptureBuffer: ObservableObject {
                         second: try? Data(contentsOf: secondURL(id)),
                         isRAW: record.isRAW,
                         metadata: metadata,
-                        profile: record.profile)
+                        profile: record.profile,
+                        origin: record.origin)
     }
 
     /// What a run that was ended left in the folder, oldest first. A record

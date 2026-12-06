@@ -14,7 +14,11 @@ struct Shot: Codable, Identifiable, Equatable {
     enum Origin: String, Codable {
         /// The shutter button.
         case camera
-        /// PS — the preview frame itself, saved as it stood.
+        /// The JPG button: Apple's processed frame with the look on top, and
+        /// no negative. Frames from before it were PS, the preview frame
+        /// saved as it stood — no negative either, which is what the mark in
+        /// the roll has always meant. Still written as "preview" so those
+        /// sidecars load as they are.
         case preview
         /// Made in the develop screen: a re-developed negative, or a capture
         /// taken from the panel's own menu. Still written as "filter": the

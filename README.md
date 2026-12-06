@@ -139,12 +139,14 @@ sensor coordinates, which don't move when the tag changes. The crop that goes
 in the XMP instead is in Camera Raw's own terms — fractions of the frame *as
 displayed* — and swaps its axes on a quarter turn, which it already did.
 
-### PS and the frames left behind
+### The frames left behind
 
-Those two come off the preview rather than off the sensor, and the preview is
-pinned. So they are turned by the difference between the two angles, which for
-a phone held in portrait is no turn at all. Otherwise **PS** would be the one
-button in the app that still produced a photograph on its side.
+A background snapshot comes off the preview rather than off the sensor, and the
+preview is pinned. So it is turned by the difference between the two angles,
+which for a phone held in portrait is no turn at all. The **JPG** button beside
+the shutter is a real capture and is turned the way the shutter's frames are,
+by its orientation tag. (It replaced **PS**, which saved the preview frame and
+was turned the same way the snapshots are.)
 
 ## RAW
 
@@ -260,7 +262,8 @@ and not before.
 StreetPad, in long and double exposures as well as single frames. A double
 exposure arrives as two negatives, added together when its turn comes; a long
 exposure has its place in the roll kept from the moment its last frame is
-taken, and is filled once its frames are added up. PS was never slow. The develop panel's **CAPTURE**, **Save Settings**
+taken, and is filled once its frames are added up. The **JPG** button's frames
+go through the same buffer, as processed JPEGs rather than negatives. The develop panel's **CAPTURE**, **Save Settings**
 and **Capture Version** are made start to finish while you wait, as they always
 were, and they wait for the buffer to be empty before they start, for the same
 reason the buffer develops one frame at a time.
@@ -478,8 +481,9 @@ than as a smear. A neutral-density filter is the only thing that makes daylight
 take a second, and there isn't one in software.
 
 **Anything but the shutter.** The ring, either volume button and StreetPad take
-long exposures. PS and the develop panel's **CAPTURE** stay single frames, since
-they are made while you wait.
+long exposures. The **JPG** button and the develop panel's **CAPTURE** stay
+single frames: the first is for being quick, and the second is made while you
+wait.
 
 ## Double exposure
 
@@ -548,7 +552,8 @@ the moments between two exposures are spent in the app with the camera up; if
 iOS ends the app in between, the first exposure goes with it.
 
 The ring, either volume button and StreetPad take double exposures, in pairs.
-PS and the develop panel's **CAPTURE** stay single frames.
+The **JPG** button and the develop panel's **CAPTURE** stay single frames. A
+first exposure waiting for its second goes on waiting through a JPG.
 
 ## Every photo carries its settings
 
@@ -579,7 +584,7 @@ inside the panel, which is what let the two disagree about where the bottom of
 the screen was.
 
 Below the frame sit the exposure column at the left, then black-and-white, the
-shutter and **PS** across the middle, the two round buttons equally far from
+shutter and **JPG** across the middle, the two round buttons equally far from
 their own edge of the screen. The exposure compensation wheel sits at the right.
 Under the shutter is a row of dots, one per lens, widening left to right
 the way the lenses do and filled for the one in use. The exposure controls stand
@@ -603,7 +608,7 @@ the round button below it. At the left, the sub-profiles — the house, the moon
 and the leaf — with the house's left edge on the black-and-white disc's. They
 change what the photograph looks like. At the right, the shutter's own modes —
 an hourglass for [long exposure](#long-exposure) and two squares for [double
-exposure](#double-exposure) — with the squares' right edge on PS's. They change
+exposure](#double-exposure) — with the squares' right edge on JPG's. They change
 how it is taken, and are there wherever the sensor gives Bayer RAW.
 
 The glyphs are fourteen points apart in both groups, and each one's target
@@ -679,7 +684,7 @@ treats each part of the frame differently; this is one curve for all of it.
 
 Tap a thumbnail to open it in the viewer, where the shutter becomes an **X**
 that returns to the live preview. The X is half the shutter's size, about as
-big as **PS** and the black-and-white disc beside it: the shutter is large
+big as **JPG** and the black-and-white disc beside it: the shutter is large
 because it is aimed at without looking, and putting a photograph down is
 neither urgent nor blind. The row holds the height of the mode column while the
 camera is live and only the X's own while a frame is up, and the height it
@@ -831,7 +836,7 @@ to carry on. Only an empty roll puts the camera back, since then there is
 nothing left to look at.
 
 Two kinds of frame are marked in the corner of their thumbnail: a dot for one
-taken with **PS**, and a square for one made in the develop screen — a
+taken with **JPG** (or, from before it, **PS**), and a square for one made in the develop screen — a
 re-developed negative, or a capture from the panel's own menu. Everything else
 came off the shutter.
 
@@ -956,8 +961,8 @@ single tap waited on SwiftUI's double tap to fail before doing anything. A
 collection view reuses its cells, redraws a tick by changing one cell, and
 answers a tap as the finger lifts. While the wall, the favourites or the
 snapshots are up the live preview also stops drawing, since there is nothing
-to see it through; frames keep arriving, so PS and the background snapshot
-still have the latest, and the newest is drawn the moment the screen is
+to see it through; frames keep arriving, so the background snapshot
+still has the latest, and the newest is drawn the moment the screen is
 uncovered.
 
 **Thumbnails are decoded once and kept**, for the wall and for every other
@@ -1131,8 +1136,7 @@ the screen — and the moment and the coordinate go in with it. AVFoundation
 stamps a real capture with the time it was taken but hands over nothing at all
 for a frame taken off the preview, so Snap writes both itself. A snapshot is a
 photograph of somewhere at some time like any other, and that belongs in the
-file rather than in a list the app keeps beside it. Preview frames from **PS**
-are stamped the same way, for the same reason.
+file rather than in a list the app keeps beside it.
 
 Two hundred are kept and then the oldest go — one lands every time the app is
 put down with the preview up, which over a month is a great many frames of the
@@ -1448,13 +1452,22 @@ dimmed in the roll while the panel is open, don't respond to a tap, and put
 while one is in the viewer. Their menu still works; they can be shared,
 deleted, or have their settings borrowed.
 
-**PS** beside the shutter saves the preview frame itself, skipping the RAW loop
-entirely — no sensor round trip, no demosaic, no full-resolution grade, since
-the graded frame is already on screen. It is as close to zero shutter lag as
-the app gets, at the cost of coming out at preview resolution with no negative
-behind it.
+**JPG** beside the shutter, a picture glyph in a ring, takes a full-resolution
+frame without the RAW loop. The shutter asks the sensor for Bayer RAW and
+develops it itself; this asks Apple's pipeline for a finished JPEG instead — at
+speed rather than quality, so it does as little multi-frame work as it can —
+and grades that with the look. It goes through the same buffer as the
+shutter's frames, so the button is free again as soon as the frame is off the
+sensor and the frame takes its place in the roll at once; it just has far less
+to develop when its turn comes. There is no negative behind it, so it can't be
+re-developed, and the look lands on Apple's rendering rather than on sensor
+data, which is a different photograph from the shutter's. Long and double
+exposure are the shutter's, so this is always one plain frame.
 
-**The circle with a diagonal through it**, to the left of the shutter as PS is
+It replaced **PS**, which saved the preview frame itself: quicker still, but
+at preview resolution.
+
+**The circle with a diagonal through it**, to the left of the shutter as JPG is
 to its right, renders the frame monochrome; switching it on inverts it to a
 white disc with a black cut. **It is the one setting that outlives the app**:
 everything else on the sliders goes back to the built-in look on a cold launch,
@@ -1598,9 +1611,8 @@ it rather than as the finished JPEG it was: same square, same subject, but live
 under the sliders and ready to be re-developed. Develop changes the controls, not
 what is being looked at.
 
-Which is why **Develop** goes out while a preview frame is up. **PS** saves what
-was already on screen and keeps no negative, so there is nothing behind that
-JPEG for the sliders to reach — the button is dim rather than misleading, and
+Which is why **Develop** goes out while a JPG-button frame is up. It keeps no
+negative, so there is nothing behind that JPEG for the sliders to reach — the button is dim rather than misleading, and
 putting the frame down with the **X** brings it back.
 
 The panel's own three actions are in three different places, because they are
