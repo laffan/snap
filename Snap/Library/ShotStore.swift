@@ -213,6 +213,8 @@ final class ShotStore: ObservableObject {
             try? fileManager.removeItem(at: xmpURL)
         }
         try? fileManager.removeItem(at: sidecarURL(for: shot))
+        // The squares it was drawn in, in memory and in the caches folder.
+        ThumbnailCache.shared.remove(id: shot.id)
     }
 
     /// Edits a shot's sidecar in place.

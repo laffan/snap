@@ -52,6 +52,9 @@ resolution.
 | `Library/SnapshotStore.swift` | The frames the app leaves behind when it goes away |
 | `Views/FilmStrip.swift` | The app's own roll along the bottom edge |
 | `Views/ShotGrid.swift` | The same roll as a wall, and the frames picked off it |
+| `Views/RollGridView.swift` | The wall itself: its squares, and the swipe, hold and pinch it answers to |
+| `Library/ThumbnailCache.swift` | Every square a frame is drawn in, decoded once and kept |
+| `Views/QuarterTurned.swift` | The block under the frame, turned with the phone |
 | `Views/CaptionField.swift` | The line under a frame being reviewed |
 | `Views/ShotThumbnail.swift` | One frame as a square, in the roll and in the favourites |
 | `Views/ActionBar.swift` | The one row of buttons, and the handle that resizes the panel |
@@ -82,6 +85,26 @@ The interface is portrait-only and stays that way. The preview is pinned
 upright to the screen, so turning the phone turns what is in the frame — which
 is what a viewfinder that doesn't rotate looks like, and it isn't going to
 change.
+
+**What is under the frame turns with the phone.** The two blocks of the screen
+stay where they are — the square at the top, the controls below it — and
+everything in the lower one is turned as one piece to read the right way up:
+the rows that describe the frame, the shutter and its row, the bar, the roll,
+the sliders. Nothing in it is rearranged for landscape. The block keeps its
+place and its size on the screen, and what is inside is laid out as if that
+space were turned a quarter, width for height, and then rotated into it; it is
+the portrait layout, read sideways. This is a first look rather than a
+landscape design, and it is the simplest one there is to look at.
+
+It turns by the same reading the photograph is turned by, below — the rotation
+coordinator, which follows gravity — so it works with Portrait Orientation Lock
+on, where `UIDevice.orientation` stays in portrait. Face-up, face-down and
+upside-down keep the last turn. Gestures inside the block are answered in the
+block's own turned coordinates, so a drag along the roll is a drag along the
+roll whichever way it lies on the screen; the panel's handle, which measures on
+the screen because it is carried by what it resizes, turns its reading back
+into the block's. The sheets over the camera, the context menus, the keyboard
+and StreetPad stay portrait.
 
 **The photograph is not pinned.** The photo output's rotation is read at the
 moment the shutter is pressed, off gravity rather than off the interface, so a
@@ -877,16 +900,37 @@ of them.
 **Holding them opens the whole roll as a wall.** Four squares are already a
 picture of a grid, so a grid is what holding them gets you: the same frames the
 line under the bar is showing, laid out as a page rather than a line — three
-across, newest first, wearing the same corner marks. Tapping one opens it in the
-viewer, and the strip underneath scrolls to it; with the develop panel up it
-loads under the sliders instead, the way a frame chosen from the favourites
-does. Double-tapping keeps it, as double-tapping a frame does anywhere else,
-and holding one offers keep, **Share JPEG**, **Share RAW** and **Delete Image**
-— the roll's own menu less Use Develop Settings, which belongs to the strip you
-develop from.
+across to begin with, newest first, wearing the same corner marks. Tapping one
+opens it in the viewer, and the strip underneath scrolls to it; with the
+develop panel up it loads under the sliders instead, the way a frame chosen
+from the favourites does. Double-tapping keeps it, as double-tapping a frame
+does anywhere else.
+
+**Holding a square shows the frame whole**, over the wall and the bar above it,
+for as long as the finger stays down; letting go puts the wall back. It is the
+look you would otherwise open the viewer for and then close again, which is
+most of reviewing a roll. It comes up at once in whatever size the wall already
+had decoded and sharpens a moment later. It used to open a menu — keep, share,
+delete — which is now the bar's while picking: the share button there offers
+**Share JPEG** and, when any of what is ticked was RAW, **Share RAW**.
+
+**Pinching resizes it**, as in Photos: spread two fingers and the squares grow
+and fewer fit across, pinch and they shrink and more do. The wall follows the
+fingers rather than jumping, and settles on one, two, three, five or seven
+across when they lift — the nearest, or the one a quick pinch was heading for.
+The square under the fingers stays under them. One across is the closest look
+the wall gives without leaving it; seven is a month on a screen. Whichever it
+was left at is what it opens at next time.
 
 **Select** at the top left turns the wall into checkboxes, and what is ticked
-can be shared or deleted together. While it is up, the title that counts what is
+can be shared or deleted together. A tick lands as the finger lifts — there is
+no second tap to wait for while picking. **A drag that starts sideways on a
+square ticks as it goes**, the way it does in Photos: everything from where it
+started to where the finger is, in the order the wall reads, so running down
+the side of the wall takes whole rows. It unticks instead if the first square
+was already ticked, and squares the finger passes back over go back to how they
+were. Near the top or bottom edge the wall scrolls under it, faster the closer
+the finger gets. A drag that starts up or down scrolls, as always. While it is up, the title that counts what is
 ticked is a dropdown — **Select All**, **Select Today's**, **Select Date…**,
 **Deselect All** — so an afternoon's frames are one tap rather than forty.
 **Select Date…** lists every day the roll has frames from, newest first, with
@@ -902,6 +946,27 @@ It is built the way the snapshots are, since it is the same shape of screen and
 the two shouldn't read as two ideas. The one thing it doesn't borrow is
 **Clear**: emptying a wall of accidents is housekeeping, and emptying a roll of
 photographs is not something to leave one tap away.
+
+**The wall is a UIKit collection view**, and it used to be a SwiftUI
+`LazyVGrid` that lagged — badly enough that a tap could take most of a second
+to land. Every square decoded its frame from the full-resolution JPEG each time
+it came into view and threw it away when it left; ticking one re-evaluated the
+whole wall, asking the disk after each square's negative on the way; and the
+single tap waited on SwiftUI's double tap to fail before doing anything. A
+collection view reuses its cells, redraws a tick by changing one cell, and
+answers a tap as the finger lifts. While the wall, the favourites or the
+snapshots are up the live preview also stops drawing, since there is nothing
+to see it through; frames keep arriving, so PS and the background snapshot
+still have the latest, and the newest is drawn the moment the screen is
+uncovered.
+
+**Thumbnails are decoded once and kept**, for the wall and for every other
+square — the roll, the favourites. Each frame gets one small JPEG in
+`Caches/Thumbnails` the first time it is drawn, and decoding that is a fraction
+of decoding the frame; the decoded images are held in memory at four sizes
+rather than at whatever size was asked for, so the strip and the wall share
+them. iOS may empty the caches folder whenever it likes, and the next square to
+need one makes it again. Deleting a frame deletes its thumbnail with it.
 
 The tap and the hold are said as an exclusive pair rather than as a button with
 a hold hung off it. Any other way round, the tap fires as the finger lifts, and

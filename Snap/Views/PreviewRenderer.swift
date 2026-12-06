@@ -23,6 +23,11 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
     /// so the hand-off needs guarding.
     private let lock = NSLock()
     private var pendingImage: CIImage?
+    /// True while something covers the preview. Frames keep arriving and the
+    /// latest is still kept — PS and the background snapshot read it — but
+    /// none is drawn: grading and drawing thirty frames a second under a
+    /// sheet nobody can see past is work taken from the sheet.
+    private var isSuspended = false
 
     private weak var view: MTKView?
 
@@ -48,8 +53,24 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
     func setImage(_ image: CIImage) {
         lock.lock()
         pendingImage = image
+        let suspended = isSuspended
         lock.unlock()
 
+        guard !suspended else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.view?.setNeedsDisplay()
+        }
+    }
+
+    /// Stops drawing while the preview is covered, and draws the latest frame
+    /// at once when it is uncovered.
+    func setSuspended(_ suspended: Bool) {
+        lock.lock()
+        let changed = isSuspended != suspended
+        isSuspended = suspended
+        lock.unlock()
+
+        guard changed, !suspended else { return }
         DispatchQueue.main.async { [weak self] in
             self?.view?.setNeedsDisplay()
         }

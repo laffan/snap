@@ -17,8 +17,12 @@
 //  emptying a wall of accidents is housekeeping, and emptying a roll of
 //  photographs is not something to put one tap away.
 //
+//  The wall itself is `RollGridView`, a collection view: this keeps the bar,
+//  what is ticked, how many across, and the frame being held up.
+//
 
 import SwiftUI
+import UIKit
 
 struct ShotGrid: View {
 
@@ -27,7 +31,6 @@ struct ShotGrid: View {
     /// Opens one frame in the viewer, which is what closes the grid.
     var onSelect: (Shot) -> Void
     var onToggleFavorite: (Shot) -> Void
-    var onDelete: (Shot) -> Void
     /// Several at once, so the camera roll is asked once rather than once a
     /// frame.
     var onDeleteAll: ([Shot]) -> Void
@@ -45,24 +48,22 @@ struct ShotGrid: View {
     /// The frame the wall should bring into view, once. Cleared as soon as it
     /// has, so picking the same day twice scrolls twice.
     @State private var scrollTarget: UUID? = nil
-
-    /// Three across, and 3pt of black between, the same wall the snapshots
-    /// are laid on.
-    private static let columns = 3
-    private static let spacing: CGFloat = 3
+    /// The frame being held up over the wall, for as long as the finger stays.
+    @State private var previewing: Shot? = nil
+    /// How many across, as the last pinch left it. Three until somebody
+    /// pinches, and kept from one visit to the next after that.
+    @AppStorage("ShotGrid.columns") private var columns = RollGridView.defaultColumns
 
     // Explicit because the private state above would otherwise make the
     // memberwise initializer private, putting this out of reach of CameraView.
     init(store: ShotStore,
          onSelect: @escaping (Shot) -> Void,
          onToggleFavorite: @escaping (Shot) -> Void,
-         onDelete: @escaping (Shot) -> Void,
          onDeleteAll: @escaping ([Shot]) -> Void,
          onClose: @escaping () -> Void) {
         self.store = store
         self.onSelect = onSelect
         self.onToggleFavorite = onToggleFavorite
-        self.onDelete = onDelete
         self.onDeleteAll = onDeleteAll
         self.onClose = onClose
     }
@@ -103,6 +104,16 @@ struct ShotGrid: View {
                     isPickingDay = false
                     select(day: day.date)
                 }
+            }
+        }
+        // Over the bar as well as the wall: while a frame is held up it is
+        // the only thing on the screen. It takes no touches — the finger is
+        // still on the wall, and lifting it there is what puts this away.
+        .overlay {
+            if let previewing {
+                HeldFrame(store: store, shot: previewing)
+                    .id(previewing.id)
+                    .transition(.opacity.combined(with: .scale(scale: 0.94)))
             }
         }
         .preferredColorScheme(.dark)
@@ -185,8 +196,25 @@ struct ShotGrid: View {
         ToolbarItem(placement: .confirmationAction) {
             if isSelecting {
                 HStack(spacing: 18) {
-                    Button {
-                        share = ShareItem(selected.map { store.imageURL(for: $0) })
+                    // The menu the long press used to open, for what is
+                    // ticked: holding a square now shows it instead.
+                    Menu {
+                        Button {
+                            share = ShareItem(selected.map { store.imageURL(for: $0) })
+                        } label: {
+                            Label("Share JPEG", systemImage: "square.and.arrow.up")
+                        }
+
+                        // Offered when any of them was RAW. Which negatives
+                        // are still on disk is asked only on the way out, not
+                        // on every redraw of the bar.
+                        if selected.contains(where: { $0.rawFileName != nil }) {
+                            Button {
+                                share = ShareItem(selected.flatMap { store.negativeURLs(for: $0) })
+                            } label: {
+                                Label("Share RAW", systemImage: "square.and.arrow.up.on.square")
+                            }
+                        }
                     } label: {
                         Image(systemName: "square.and.arrow.up")
                     }
@@ -259,102 +287,71 @@ struct ShotGrid: View {
     // MARK: - The wall
 
     private var grid: some View {
-        GeometryReader { geometry in
-            let spacing = ShotGrid.spacing
-            let count = ShotGrid.columns
-            let edge = ((geometry.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-                .rounded(.down)
+        RollGridView(store: store,
+                     shots: store.shots,
+                     columns: columns,
+                     selection: selection,
+                     scrollTarget: scrollTarget,
+                     onOpen: onSelect,
+                     onToggleFavorite: onToggleFavorite,
+                     onSelectionChange: { picked in
+                         if selection != nil { selection = picked }
+                     },
+                     onColumnsChange: { columns = $0 },
+                     onPreview: { shot in
+                         withAnimation(.easeOut(duration: 0.15)) { previewing = shot }
+                     },
+                     onScrollTargetReached: { scrollTarget = nil })
+            // Under the home indicator, with the last row scrolled clear of
+            // it, rather than stopping short above it.
+            .ignoresSafeArea(edges: .bottom)
+    }
+}
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(edge), spacing: spacing),
-                                             count: count),
-                              spacing: spacing) {
-                        ForEach(store.shots) { shot in
-                            cell(shot, edge: edge)
-                                .id(shot.id)
-                        }
-                    }
-                    .padding(.vertical, spacing)
-                    .animation(.easeOut(duration: 0.2), value: store.shots.count)
-                }
-                .scrollIndicators(.hidden)
-                .onChange(of: scrollTarget) { _, target in
-                    guard let target else { return }
-                    withAnimation(.easeInOut(duration: 0.3)) {
-                        proxy.scrollTo(target, anchor: .top)
-                    }
-                    scrollTarget = nil
-                }
-            }
-        }
+/// A frame held up whole over the wall, for as long as the finger stays down.
+///
+/// Up at once in whatever size the wall already had decoded, and sharpened a
+/// moment later — the hold is a glance, and a glance shouldn't wait.
+private struct HeldFrame: View {
+
+    let store: ShotStore
+    let shot: Shot
+
+    @State private var image: UIImage?
+
+    /// The screen's width at 3x, which is what fits it.
+    private static let pixels: CGFloat = 1536
+
+    init(store: ShotStore, shot: Shot) {
+        self.store = store
+        self.shot = shot
+        let cache = ThumbnailCache.shared
+        _image = State(initialValue: cache.cachedImage(for: shot.id, pixels: HeldFrame.pixels)
+                       ?? cache.placeholder(for: shot.id, pixels: HeldFrame.pixels))
     }
 
-    private func cell(_ shot: Shot, edge: CGFloat) -> some View {
-        let isPicked = selection?.contains(shot.id) == true
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.88)
+                .ignoresSafeArea()
 
-        return ShotThumbnail(store: store, shot: shot, edge: edge, cornerRadius: 3)
-            .opacity(isSelecting && !isPicked ? 0.45 : 1)
-            .overlay(alignment: .bottomTrailing) {
-                if isSelecting {
-                    Image(systemName: isPicked ? "checkmark.circle.fill" : "circle")
-                        .font(.system(size: 15))
-                        .foregroundStyle(isPicked ? Color.snapAccent : .white.opacity(0.7))
-                        .shadow(color: .black.opacity(0.5), radius: 1)
-                        .padding(5)
-                }
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .padding(8)
             }
-            // The same pair of taps every other wall of frames answers to: two
-            // to keep a frame, one to do whatever the screen is for. Said as an
-            // exclusive pair so the single tap waits for the double to fail —
-            // see `FavoritesList`, where letting SwiftUI choose meant the
-            // double could never land.
-            .gesture(
-                TapGesture(count: 2)
-                    .onEnded { onToggleFavorite(shot) }
-                    .exclusively(before: TapGesture().onEnded { tap(shot) })
-            )
-            .contextMenu {
-                Button {
-                    onToggleFavorite(shot)
-                } label: {
-                    Label(shot.isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                          systemImage: shot.isFavorite ? "heart.slash" : "heart")
-                }
-
-                Button {
-                    share = ShareItem([store.imageURL(for: shot)])
-                } label: {
-                    Label("Share JPEG", systemImage: "square.and.arrow.up")
-                }
-
-                if !store.negativeURLs(for: shot).isEmpty {
-                    Button {
-                        share = ShareItem(store.negativeURLs(for: shot))
-                    } label: {
-                        Label("Share RAW", systemImage: "square.and.arrow.up.on.square")
-                    }
-                }
-
-                Button(role: .destructive) {
-                    onDelete(shot)
-                } label: {
-                    Label("Delete Image", systemImage: "trash")
-                }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task(id: shot.id) {
+            if let sharp = await ThumbnailCache.shared.image(for: shot.id,
+                                                             from: store.imageURL(for: shot),
+                                                             pixels: HeldFrame.pixels) {
+                image = sharp
             }
-    }
-
-    private func tap(_ shot: Shot) {
-        guard var picked = selection else {
-            onSelect(shot)
-            return
         }
-        if picked.contains(shot.id) {
-            picked.remove(shot.id)
-        } else {
-            picked.insert(shot.id)
-        }
-        selection = picked
     }
 }
 

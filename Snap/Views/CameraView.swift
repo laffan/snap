@@ -120,84 +120,22 @@ struct CameraView: View {
                                              isCaptioning: isCaptioning)
 
             VStack(spacing: 0) {
-                // The frame and the two rows that describe it. Drawn over
-                // everything below, so the capture controls slide up behind it
-                // rather than across it when the panel opens.
-                VStack(spacing: 0) {
-                    viewer(edge: edge)
+                // The frame. Drawn over everything below it, so the capture
+                // controls slide up behind it rather than across it when the
+                // panel opens. It stays upright whichever way the phone is
+                // held: it is a viewfinder, and a viewfinder doesn't turn.
+                viewer(edge: edge)
+                    // Black across the full width, so nothing passing behind
+                    // shows beside a square the panel has made smaller.
+                    .frame(maxWidth: .infinity)
+                    .background(Color.black)
+                    .zIndex(1)
 
-                    // Directly under the frame the blue border is around, so
-                    // the mode says what it is, which rendering is up and how
-                    // to leave, all in the one place the eye is already on.
-                    if isLoupe, let source = loupeSource {
-                        LoupeBar(hasRAW: source.rawURL != nil,
-                                 showsRAW: $showsRAW,
-                                 onExit: exitLoupe)
-                            .transition(.opacity)
-                    }
-
-                    sourceIndicator
-                    exposureRows
-                }
-                .background(Color.black)
-                // Laid over the block rather than into a row of it, so it can
-                // cover the corner under the frame without moving anything
-                // that is drawn there.
-                .overlay(alignment: .topTrailing) {
-                    streetPadTrigger
-                        .padding(.top, edge)
-                }
-                .zIndex(1)
-
-                // Everything that belongs to taking a photograph rather than
-                // developing one. It leaves upward, which is what makes room
-                // for the sliders and what the bar below rides up into.
-                if !isDeveloping {
-                    VStack(spacing: 0) {
-                        caption
-                        // The caption keeps its distance from what is under it
-                        // however much room the screen has to spare.
-                        Spacer(minLength: 15)
-                        controlRow
-                        Spacer(minLength: 0)
-                    }
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-
-                // The bar and the roll under it: the same two things in the
-                // same order on every screen. Opening the panel doesn't move
-                // them apart, it lifts the pair.
-                actionBar(liftLimit: liftLimit)
-
-                if isDeveloping {
-                    Divider().overlay(Color.white.opacity(0.12))
-                }
-
-                if isShowingStrip {
-                    roll
-                        .padding(.top, 2)
-                        .padding(.bottom, 10)
-                        .transition(.opacity)
-
-                    if isDeveloping {
-                        Divider().overlay(Color.white.opacity(0.12))
-                    }
-                }
-
-                if isDeveloping {
-                    DevelopPanel(look: camera.look,
-                                 renderer: camera.renderer,
-                                 resetTarget: camera.versionCapturedProfile ?? PositiveFilmProfile(),
-                                 isRAWAvailable: camera.isRAWAvailable,
-                                 negativeStatus: camera.negativeStatus,
-                                 isMonochromeLocked: camera.isMonochromeLocked,
-                                 isBusy: camera.isBusy || camera.hasBufferedFrames,
-                                 info: developInfo,
-                                 onDelete: deleteDeveloping,
-                                 onLoad: { isLoadingLook = true },
-                                 onSave: { primaryAction(titled: true) })
-                        .transition(.opacity)
-                }
+                // Everything under the frame, turned as one block to read the
+                // right way up when the phone is on its side — see
+                // `QuarterTurned`. Laid out exactly as it is upright.
+                controlBlock(liftLimit: liftLimit)
+                    .quarterTurned(camera.interfaceTurns)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Color.black.ignoresSafeArea())
@@ -303,11 +241,15 @@ struct CameraView: View {
             ShotGrid(store: store,
                      onSelect: openFromGrid,
                      onToggleFavorite: toggleFavorite,
-                     onDelete: delete,
                      onDeleteAll: deleteAll,
                      onClose: { isShowingGrid = false })
         }
         .sheet(item: $share) { ShareSheet(urls: $0.urls) }
+        // The three lists that cover the screen leave the preview nothing to
+        // be seen through, so it stops drawing while one is up.
+        .onChange(of: isCoveredByList) { _, covered in
+            camera.renderer.setSuspended(covered)
+        }
         .alert("Something went wrong",
                isPresented: Binding(get: { camera.errorMessage != nil },
                                     set: { if !$0 { camera.errorMessage = nil } }),
@@ -316,6 +258,94 @@ struct CameraView: View {
         } message: { reason in
             Text(reason)
         }
+    }
+
+    /// Whether one of the full-height lists — the wall, the favourites, the
+    /// snapshots — is over the camera.
+    private var isCoveredByList: Bool {
+        isShowingGrid || isShowingFavorites || isShowingSnapshots
+    }
+
+    /// What sits under the frame: the rows that describe it, then either the
+    /// capture controls or the sliders, with the bar and the roll between.
+    private func controlBlock(liftLimit: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            // The two rows that describe the frame. Drawn over what follows,
+            // so the capture controls pass behind them on the way up.
+            VStack(spacing: 0) {
+                // Directly under the frame the blue border is around, so
+                // the mode says what it is, which rendering is up and how
+                // to leave, all in the one place the eye is already on.
+                if isLoupe, let source = loupeSource {
+                    LoupeBar(hasRAW: source.rawURL != nil,
+                             showsRAW: $showsRAW,
+                             onExit: exitLoupe)
+                        .transition(.opacity)
+                }
+
+                sourceIndicator
+                exposureRows
+            }
+            .background(Color.black)
+            // Laid over the rows rather than into one of them, so it can
+            // cover the corner under the frame without moving anything
+            // that is drawn there.
+            .overlay(alignment: .topTrailing) {
+                streetPadTrigger
+            }
+            .zIndex(1)
+
+            // Everything that belongs to taking a photograph rather than
+            // developing one. It leaves upward, which is what makes room
+            // for the sliders and what the bar below rides up into.
+            if !isDeveloping {
+                VStack(spacing: 0) {
+                    caption
+                    // The caption keeps its distance from what is under it
+                    // however much room the screen has to spare.
+                    Spacer(minLength: 15)
+                    controlRow
+                    Spacer(minLength: 0)
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            // The bar and the roll under it: the same two things in the
+            // same order on every screen. Opening the panel doesn't move
+            // them apart, it lifts the pair.
+            actionBar(liftLimit: liftLimit)
+
+            if isDeveloping {
+                Divider().overlay(Color.white.opacity(0.12))
+            }
+
+            if isShowingStrip {
+                roll
+                    .padding(.top, 2)
+                    .padding(.bottom, 10)
+                    .transition(.opacity)
+
+                if isDeveloping {
+                    Divider().overlay(Color.white.opacity(0.12))
+                }
+            }
+
+            if isDeveloping {
+                DevelopPanel(look: camera.look,
+                             renderer: camera.renderer,
+                             resetTarget: camera.versionCapturedProfile ?? PositiveFilmProfile(),
+                             isRAWAvailable: camera.isRAWAvailable,
+                             negativeStatus: camera.negativeStatus,
+                             isMonochromeLocked: camera.isMonochromeLocked,
+                             isBusy: camera.isBusy || camera.hasBufferedFrames,
+                             info: developInfo,
+                             onDelete: deleteDeveloping,
+                             onLoad: { isLoadingLook = true },
+                             onSave: { primaryAction(titled: true) })
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     // MARK: - Viewer

@@ -35,6 +35,11 @@ struct ShotThumbnail: View {
         self.edge = edge
         self.isSelected = isSelected
         self.cornerRadius = cornerRadius
+        // Already decoded once, in this square or in the wall: drawn on the
+        // first pass rather than after a trip through the loader, so a square
+        // that scrolls back into view never flashes grey.
+        _image = State(initialValue: ThumbnailCache.shared.cachedImage(for: shot.id,
+                                                                        pixels: edge * 3))
     }
 
     var body: some View {
@@ -58,13 +63,12 @@ struct ShotThumbnail: View {
         .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
         .task(id: shot.id) {
             guard image == nil else { return }
-            let url = store.imageURL(for: shot)
             // 3x covers the densest iPhone screen; at this size the decoded
-            // thumbnail is still tiny.
-            let pixels = edge * 3
-            image = await Task.detached(priority: .userInitiated) {
-                ShotStore.image(at: url, maxPixelSize: pixels)
-            }.value
+            // thumbnail is still tiny. The cache keeps it, and keeps a small
+            // copy on disk so the next decode isn't of the whole frame.
+            image = await ThumbnailCache.shared.image(for: shot.id,
+                                                      from: store.imageURL(for: shot),
+                                                      pixels: edge * 3)
         }
     }
 

@@ -319,6 +319,10 @@ struct PanelHandle: View {
     /// translation from where the finger went down, so without this every
     /// change would be measured from zero again.
     @State private var start: CGFloat? = nil
+    /// How far the controls are turned with the phone. The drag is measured
+    /// on the screen, and "up" for the panel is wherever the bar's own top
+    /// has been turned to.
+    @Environment(\.quarterTurns) private var quarterTurns
 
     // Explicit because the private state above would otherwise make the
     // memberwise initializer private, putting this out of reach of the bar.
@@ -345,7 +349,8 @@ struct PanelHandle: View {
                 .onChanged { value in
                     let base = start ?? lift
                     if start == nil { start = base }
-                    lift = min(max(base - value.translation.height, 0), limit)
+                    let rise = value.translation.unturned(by: quarterTurns).height
+                    lift = min(max(base - rise, 0), limit)
                 }
                 .onEnded { _ in start = nil }
         )

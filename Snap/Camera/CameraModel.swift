@@ -354,6 +354,21 @@ final class CameraModel: NSObject, ObservableObject {
     /// already there — and rebuilt on a lens change, since it is tied to the
     /// device it was made with.
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    /// Watches the coordinator for the phone being turned, which is what turns
+    /// the controls under the frame.
+    private var rotationObservation: NSKeyValueObservation?
+
+    /// Quarter turns, clockwise on the screen, that put the controls under the
+    /// frame the right way up for the way the phone is being held: 0 upright,
+    /// 1 with the top of the phone to the left, -1 with it to the right.
+    ///
+    /// Read off the same coordinator the capture is turned by, so it follows
+    /// gravity rather than the interface — which is portrait-only and never
+    /// turns — and keeps working with Portrait Orientation Lock on, which
+    /// `UIDevice.orientation` does not. Face-up, face-down and upside-down
+    /// keep the last reading: none of them is a way of holding a camera that
+    /// the controls should turn for.
+    @Published private(set) var interfaceTurns = 0
 
     /// The Bayer format to ask for, resolved at configuration time.
     private var rawPixelFormat: OSType?
@@ -542,9 +557,34 @@ final class CameraModel: NSObject, ObservableObject {
     /// device is the only thing that has to cross.
     private func bindRotationCoordinator(to device: AVCaptureDevice) {
         DispatchQueue.main.async { [weak self] in
-            self?.rotationCoordinator = AVCaptureDevice.RotationCoordinator(device: device,
-                                                                            previewLayer: nil)
+            guard let self else { return }
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+            self.rotationCoordinator = coordinator
+            self.rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelCapture,
+                                                           options: [.initial, .new]) { [weak self] coordinator, _ in
+                let angle = coordinator.videoRotationAngleForHorizonLevelCapture
+                DispatchQueue.main.async { self?.updateInterfaceTurns(forCaptureAngle: angle) }
+            }
         }
+    }
+
+    /// The capture angle as the turn the controls want.
+    ///
+    /// Measured from the angle the preview is pinned at, the same difference
+    /// PS is turned by: none is upright, a quarter less is the top of the
+    /// phone to the left, a quarter more is it to the right. Half a turn is
+    /// upside-down, which is left alone.
+    private func updateInterfaceTurns(forCaptureAngle angle: CGFloat) {
+        let difference = angle - CameraModel.previewRotationAngle
+        let quarter = (Int((difference / 90).rounded()) % 4 + 4) % 4
+        let turns: Int
+        switch quarter {
+        case 0: turns = 0
+        case 3: turns = 1
+        case 1: turns = -1
+        default: return
+        }
+        if turns != interfaceTurns { interfaceTurns = turns }
     }
 
     /// The rotation that puts a capture the right way up whichever way up the
