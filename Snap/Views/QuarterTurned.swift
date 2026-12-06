@@ -34,8 +34,13 @@ private struct QuarterTurned: ViewModifier {
             let isSideways = turns % 2 != 0
 
             content
+                // Top-aligned: when the block wants more room than it has, the
+                // excess goes off its foot, as it always did, rather than half
+                // of it going up under the frame — which is what centring did,
+                // and what cut the top off the exposure readout.
                 .frame(width: isSideways ? size.height : size.width,
-                       height: isSideways ? size.width : size.height)
+                       height: isSideways ? size.width : size.height,
+                       alignment: .top)
                 // Turned about its own centre, which the frame below puts on
                 // the region's centre, so the turned block lands exactly on it.
                 .rotationEffect(.degrees(Double(turns) * 90))
