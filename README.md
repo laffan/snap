@@ -1436,8 +1436,17 @@ A rule-of-thirds guide sits over the live preview. Holding anywhere on it for
 a second pins focus to that point and marks it with a yellow ring; any tap lets
 it go again. What is pinned is the point on the screen rather than the distance
 it was at: the camera goes on autofocusing on whatever is under the ring as the
-frame moves, rather than focusing once and holding that distance. Switching lens releases the point too, since it
-means nothing on another lens.
+frame moves, rather than focusing once and holding that distance.
+
+**The point holds until it is let go**, whatever else changes: switching lens,
+going macro, turning on a long or double exposure, opening a frame and putting
+it down, the app going away and coming back. It used to be let go on a lens
+change, as if it were a fact about the glass; it is a decision about the frame,
+so the camera keeps it and puts it back on each new lens. While it holds,
+face-driven autofocus is off. iOS has it on by default, and it takes focus to
+any face that comes into the frame whatever point was asked for — which is what
+made the pin hold for a while and then wander once the scene changed. It goes
+back to iOS's own setting when the point is let go.
 
 A monochrome frame stays monochrome. Loading one for re-developing switches
 B&W on and locks it: the colour it was rendered without isn't in the JPEG, and
@@ -1446,7 +1455,7 @@ from the one that was taken. Exporting the DNG still gets you the colour. It
 stays on afterwards, like everything else the last negative put on the sliders
 — see [Re-developing a negative](#re-developing-a-negative).
 
-Preview frames have no negative, so they can't be re-developed — they show
+Frames from the **JPG** button, and from **PS** before it, have no negative, so they can't be re-developed — they show
 dimmed in the roll while the panel is open, don't respond to a tap, and put
 **Develop** out
 while one is in the viewer. Their menu still works; they can be shared,

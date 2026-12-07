@@ -232,6 +232,11 @@ final class CameraModel: NSObject, ObservableObject {
 
     /// True while focus is pinned to a point rather than roaming.
     @Published private(set) var isFocusLocked = false
+    /// Where focus is pinned, in the square's own coordinates (x right, y
+    /// down, 0...1), for as long as it is. Main thread. Kept here rather than
+    /// only on the device, because the device changes with the lens and the
+    /// pin does not.
+    private var focusPin: CGPoint?
 
     // MARK: - Exposure
 
@@ -477,6 +482,9 @@ final class CameraModel: NSObject, ObservableObject {
                 self.session.startRunning()
             }
             self.setState(.running)
+            // A pin held when the app went away is still held when it comes
+            // back, on whatever the device made of the gap.
+            DispatchQueue.main.async { self.reapplyFocus() }
             // Only once the camera is up, so that a frame left over from a run
             // that was ended doesn't slow the camera's own start.
             self.buffer.resume()
@@ -1193,7 +1201,7 @@ final class CameraModel: NSObject, ObservableObject {
             self.resolveExposureCapabilities()
             self.disableVideoHDR()
             DispatchQueue.main.async {
-                self.releaseFocus()
+                self.reapplyFocus()
                 self.startMetering()
                 self.applyExposure()
                 self.applyExposureBias()
@@ -1561,45 +1569,63 @@ final class CameraModel: NSObject, ObservableObject {
     /// doesn't also decide what is bright — those are separate decisions and
     /// the exposure controls own the second one.
     func lockFocus(at point: CGPoint) {
-        let target = devicePoint(from: point)
+        focusPin = point
         isFocusLocked = true
-
-        sessionQueue.async { [weak self] in
-            guard let device = self?.videoDevice else { return }
-            do {
-                try device.lockForConfiguration()
-                if device.isFocusPointOfInterestSupported {
-                    // The point is only read when the mode is set, so the
-                    // mode goes after it.
-                    device.focusPointOfInterest = target
-                    if device.isFocusModeSupported(.continuousAutoFocus) {
-                        device.focusMode = .continuousAutoFocus
-                    } else if device.isFocusModeSupported(.autoFocus) {
-                        device.focusMode = .autoFocus
-                    }
-                }
-                device.unlockForConfiguration()
-            } catch {
-                // Another configuration holds the lock; the next tap retries.
-            }
-        }
+        applyFocus(pin: point)
     }
 
     func releaseFocus() {
         guard isFocusLocked else { return }
+        focusPin = nil
         isFocusLocked = false
+        applyFocus(pin: nil)
+    }
+
+    /// Puts the pin back on whatever device is now in use: after a lens
+    /// change, macro included, and after the camera comes back from the
+    /// background. A pinned point is a decision about the frame, not about the
+    /// glass, so it outlasts both — and the setting lives on the device, so a
+    /// new device starts without it.
+    private func reapplyFocus() {
+        applyFocus(pin: focusPin)
+    }
+
+    /// Focus at the pinned point, or roaming from the centre with no pin.
+    ///
+    /// With a pin, face-driven autofocus is switched off for as long as it
+    /// holds. Left on — which iOS does by default — it takes focus to any face
+    /// that comes into the frame regardless of the point of interest, which is
+    /// what made a pin hold for a while and then let go on a new scene. It is
+    /// handed back to iOS when the pin goes.
+    private func applyFocus(pin: CGPoint?) {
+        // Turned into the sensor's frame now, on this thread, from the frame
+        // size the preview last reported.
+        let target = pin.map(devicePoint(from:)) ?? CGPoint(x: 0.5, y: 0.5)
 
         sessionQueue.async { [weak self] in
             guard let device = self?.videoDevice else { return }
             do {
                 try device.lockForConfiguration()
-                if device.isFocusPointOfInterestSupported,
-                   device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusPointOfInterest = CGPoint(x: 0.5, y: 0.5)
-                    device.focusMode = .continuousAutoFocus
+                defer { device.unlockForConfiguration() }
+
+                if pin != nil {
+                    device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = false
+                    device.isFaceDrivenAutoFocusEnabled = false
+                } else {
+                    device.automaticallyAdjustsFaceDrivenAutoFocusEnabled = true
                 }
-                device.unlockForConfiguration()
+
+                guard device.isFocusPointOfInterestSupported else { return }
+                // The point is only read when the mode is set, so the mode
+                // goes after it.
+                device.focusPointOfInterest = target
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                } else if pin != nil, device.isFocusModeSupported(.autoFocus) {
+                    device.focusMode = .autoFocus
+                }
             } catch {
+                // Another configuration holds the lock; the next press retries.
             }
         }
     }
